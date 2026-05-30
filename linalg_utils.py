@@ -1,5 +1,77 @@
-import numpy as np
-import math 
+PI = 3.14159265358979323846
+import math
+def custom_sqrt(x):
+    if x < 0: raise ValueError("math domain error")
+    if x == 0: return 0.0
+    z = x
+    for _ in range(100):
+        next_z = 0.5 * (z + x / z)
+        if abs(next_z - z) < 1e-15:
+            return next_z
+        z = next_z
+    return z
+
+def custom_atan(x):
+    is_neg = False
+    if x < 0:
+        is_neg = True
+        x = -x
+    if x > 1:
+        return (PI / 2 - custom_atan(1 / x)) * (-1 if is_neg else 1)
+    
+    multiplier = 1
+    while x > 0.1:
+        x = x / (1 + custom_sqrt(1 + x * x))
+        multiplier *= 2
+        
+    term = x
+    sum_val = x
+    x2 = x * x
+    n = 3
+    while True:
+        term = -term * x2
+        delta = term / n
+        if abs(delta) < 1e-15:
+            break
+        sum_val += delta
+        n += 2
+    
+    result = sum_val * multiplier
+    return -result if is_neg else result
+
+def custom_sin(x):
+    x = x % (2 * PI)
+    term = x
+    sum_val = x
+    x2 = x * x
+    n = 2
+    while True:
+        term = -term * x2 / (n * (n + 1))
+        if abs(term) < 1e-15:
+            break
+        sum_val += term
+        n += 2
+    return sum_val
+
+def custom_cos(x):
+    x = x % (2 * PI)
+    term = 1.0
+    sum_val = 1.0
+    x2 = x * x
+    n = 1
+    while True:
+        term = -term * x2 / (n * (n + 1))
+        if abs(term) < 1e-15:
+            break
+        sum_val += term
+        n += 2
+    return sum_val
+
+def custom_linspace(start, stop, num):
+    if num <= 1:
+        return [float(start)]
+    step = (stop - start) / (num - 1)
+    return [start + i * step for i in range(num)]
 
 def transpose(A):
     return [[A[j][i] for j in range(len(A))] for i in range(len(A[0]))]
@@ -81,28 +153,26 @@ def t_cdf(t, df):
     Xấp xỉ hàm phân phối tích lũy (CDF) của phân phối t-Student bằng chuỗi Taylor.
     Độ chính xác cao cho các bài toán thống kê thông thường.
     """
-    import math # Chỉ dùng math có sẵn của Python để tính toán số học căn bản (pi, sin, cos)
-    
-    x = t / math.sqrt(df)
-    theta = math.atan(x)
+    x = t / custom_sqrt(df)
+    theta = custom_atan(x)
     
     if df == 1:
-        return 0.5 + theta / math.pi
+        return 0.5 + theta / PI
     
     # Tính tổng chuỗi dựa trên bậc tự do chẵn hay lẻ
     total = 0.0
     if df % 2 == 1: # dof lẻ
-        total = math.sin(theta)
-        term = math.sin(theta)
+        total = custom_sin(theta)
+        term = custom_sin(theta)
         for i in range(3, df, 2):
-            term *= (cos_sq := math.cos(theta)**2) * (i - 1) / i
+            term *= (cos_sq := custom_cos(theta)**2) * (i - 1) / i
             total += term
-        return 0.5 + (theta + total * math.cos(theta)) / math.pi
+        return 0.5 + (theta + total * custom_cos(theta)) / PI
     else:           # dof chẵn
-        total = math.sin(theta)
-        term = math.sin(theta)
+        total = custom_sin(theta)
+        term = custom_sin(theta)
         for i in range(2, df, 2):
-            term *= (cos_sq := math.cos(theta)**2) * (i - 1) / i
+            term *= (cos_sq := custom_cos(theta)**2) * (i - 1) / i
             total += term
         return 0.5 + total / 2.0
 def get_t_crit(alpha, df):
@@ -135,12 +205,12 @@ def f_pdf(x, df1, df2):
 def f_cdf(f_stat, df1, df2):
     """Tính CDF của phân phối F bằng quy tắc hình thang."""
     if f_stat <= 0: return 0.0
-    x_vals = np.linspace(1e-5, f_stat, 1000)
+    x_vals = custom_linspace(1e-5, f_stat, 1000)
     dx = x_vals[1] - x_vals[0]
     pdf_vals = [f_pdf(x, df1, df2) for x in x_vals]
     
     # Tính hằng số chuẩn hóa diện tích từ 0 đến 100 (xấp xỉ vô cùng)
-    norm_vals = np.linspace(1e-5, 100, 2000)
+    norm_vals = custom_linspace(1e-5, 100, 2000)
     dn = norm_vals[1] - norm_vals[0]
     total_area = sum([f_pdf(x, df1, df2) for x in norm_vals]) * dn
     
@@ -237,7 +307,7 @@ def vec_sub(x, y): return [x[i] - y[i] for i in range(len(x))]
 def vec_add(x, y): return [x[i] + y[i] for i in range(len(x))]
 def vec_scale(x, c): return [xi * c for xi in x]
 def vec_dot(x, y): return sum(x[i] * y[i] for i in range(len(x)))
-def vec_norm(x): return math.sqrt(sum(xi * xi for xi in x))
+def vec_norm(x): return custom_sqrt(sum(xi * xi for xi in x))
 
 
 # ============================================================
@@ -307,7 +377,62 @@ def variance(x, ddof=0):
 
 
 def std(x, ddof=0):
-    return math.sqrt(variance(x, ddof=ddof))
+    return custom_sqrt(variance(x, ddof=ddof))
 
 
+# ============================================================
+# Xây estimator thay thế: A = A_OLS + M(I - H), với M tùy ý
+# ============================================================
+def build_ols_matrix(X):
+    """Trả về A_OLS = (X^T X)^{-1} X^T  (p × n)."""
+    Xt = transpose(X)
+    XtX_inv = inv(matmul(Xt, X))
+    return matmul(XtX_inv, Xt), XtX_inv
+
+
+def build_alt_estimator_matrix(X, M_random, A_ols):
+    """
+    Trả về A = A_OLS + M (I - H),  với H = X (X^T X)^{-1} X^T.
+    Vì (I - H) X = 0, AX = A_OLS X = I  ⇒  β̃ unbiased.
+    """
+    n, p = shape(X)
+    Xt = transpose(X)
+    XtX_inv = inv(matmul(Xt, X))
+    H = matmul(matmul(X, XtX_inv), Xt)        # n × n
+    I_minus_H = mat_sub(eye(n), H)            # n × n
+    M_IH = matmul(M_random, I_minus_H)        # p × n
+    A_alt = [[A_ols[i][j] + M_IH[i][j] for j in range(n)] for i in range(p)]
+    return A_alt
+
+
+# ============================================================
+# Thống kê trên list các vector
+# ============================================================
+def mean_vector(history):
+    """history: list[ list[float] ] kích thước T × p."""
+    T = len(history)
+    p = len(history[0])
+    return [sum(history[t][j] for t in range(T)) / T for j in range(p)]
+
+
+def cov_matrix(history, ddof=0):
+    """Hiệp phương sai từng cặp tọa độ qua T mẫu."""
+    T = len(history)
+    p = len(history[0])
+    m = mean_vector(history)
+    C = [[0.0] * p for _ in range(p)]
+    for t in range(T):
+        for i in range(p):
+            di = history[t][i] - m[i]
+            for j in range(p):
+                C[i][j] += di * (history[t][j] - m[j])
+    div = max(T - ddof, 1)
+    for i in range(p):
+        for j in range(p):
+            C[i][j] /= div
+    return C
+
+
+def frob_norm(A):
+    return math.sqrt(sum(a * a for row in A for a in row))
 

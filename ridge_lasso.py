@@ -13,36 +13,25 @@ import matplotlib.pyplot as plt
 Mặc định, hàm giả định cột đầu tiên của X là intercept và không regularize hệ số intercept.
 Nếu muốn phạt toàn bộ hệ số, đặt penalize_intercept=True.
 """
+import numpy as np
+
 def ridge_fit(X, y, lam, penalize_intercept=False):
-    """
-    Ridge Regression cài từ đầu.
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
 
-    Tham số:
-        X   : list[list[float]]  – ma trận thiết kế n×p
-        y   : list[float]        – vector mục tiêu độ dài n
-        lam : float ≥ 0          – hệ số regularization λ
+    n, p = X.shape
 
-    Trả về:
-        beta_hat : list[float] độ dài p,  β̂ = (X^T X + λI)^{-1} X^T y
-    """
-    assert lam >= 0, "lam phải không âm"
-    n, p = shape(X)
+    penalty = np.eye(p)
 
-    Xt   = transpose(X)              # p×n
-    XtX  = matmul(Xt, X)             # p×p
-    Xty  = matvec(Xt, y)             # p
-
-    # Ma trận phạt λI
-    penalty = eye(p)
-
-    # Không phạt intercept nếu cột đầu là intercept
     if not penalize_intercept:
-        penalty[0][0] = 0
+        penalty[0, 0] = 0.0
 
-    # X^T X + λI
-    XtX_reg = mat_add(XtX, mat_scale(penalty, lam))
+    beta_hat = np.linalg.solve(
+        X.T @ X + lam * penalty,
+        X.T @ y
+    )
 
-    return matvec(inv(XtX_reg), Xty)
+    return beta_hat.tolist()
 
 # ============================================================
 #  ridge trace
@@ -161,25 +150,40 @@ def plot_ridge_trace(lambdas, traces, true_beta=None,
 # ============================================================
 # (d) KIỂM CHỨNG VỚI SKLEARN
 # ============================================================
-def verify_with_sklearn(X_std, y_centered, lambdas_check):
-    try:
-        import numpy as np
-        from sklearn.linear_model import Ridge
-    except ImportError:
-        print("[Bỏ qua kiểm chứng] numpy/sklearn không có sẵn.")
-        return
+def ridge_fit_np(X, y, lam, penalize_intercept=False):
+    """
+    Ridge Regression dùng NumPy.
 
-    X_np = np.array(X_std)
-    y_np = np.array(y_centered)
+    Mặc định:
+    - Giả định cột đầu tiên của X là intercept.
+    - Không regularize hệ số intercept nếu penalize_intercept=False.
+    """
+    if lam < 0:
+        raise ValueError("lam phải không âm.")
 
-    print("\n--- (d) Kiểm chứng với sklearn.Ridge ---")
-    print(f"{'λ':>8} | {'sai khác max':>14}")
-    print("-" * 28)
-    for lam in lambdas_check:
-        mine = ridge_fit(X_std, y_centered, lam)
-        # sklearn Ridge tối thiểu hoá ||y - Xβ||² + α||β||², khớp định nghĩa của ta
-        sk = Ridge(alpha=lam, fit_intercept=False, solver="cholesky")
-        sk.fit(X_np, y_np)
-        sk_beta = sk.coef_.tolist()
-        diff = max(abs(mine[j] - sk_beta[j]) for j in range(len(mine)))
-        print(f"{lam:>8.3f} | {diff:>14.3e}")
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+
+    if X.ndim != 2:
+        raise ValueError("X phải là ma trận 2 chiều.")
+
+    if y.ndim != 1:
+        y = y.ravel()
+
+    n, p = X.shape
+
+    if len(y) != n:
+        raise ValueError("Số dòng của X phải bằng số phần tử của y.")
+
+    penalty = np.eye(p)
+
+    if not penalize_intercept:
+        penalty[0, 0] = 0.0
+
+    beta_hat = np.linalg.solve(
+        X.T @ X + lam * penalty,
+        X.T @ y
+    )
+
+    return beta_hat.tolist()
+
